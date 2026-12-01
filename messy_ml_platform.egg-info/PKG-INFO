@@ -1,0 +1,24 @@
+Metadata-Version: 2.4
+Name: messy-ml-platform
+Version: 0.1.0
+Summary: End-to-end automated Machine Learning and MLOps Customer Churn Prediction platform
+Requires-Python: >=3.11
+Requires-Dist: numpy>=1.26.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: scikit-learn>=1.4.0
+Requires-Dist: sqlalchemy>=2.0.0
+Requires-Dist: alembic>=1.13.0
+Requires-Dist: psycopg2-binary>=2.9.9
+Requires-Dist: pandera>=0.18.0
+Requires-Dist: pydantic>=2.6.0
+Requires-Dist: pydantic-settings>=2.2.0
+Requires-Dist: fastapi>=0.110.0
+Requires-Dist: uvicorn>=0.29.0
+Requires-Dist: mlflow>=2.11.0
+Requires-Dist: prefect>=2.16.0
+Requires-Dist: evidently>=0.4.20
+Requires-Dist: pyyaml>=6.0.1
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+Requires-Dist: ruff>=0.3.0; extra == "dev"
+Requires-Dist: httpx>=0.27.0; extra == "dev"
