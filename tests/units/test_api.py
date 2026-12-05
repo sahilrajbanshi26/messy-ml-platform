@@ -1,0 +1,103 @@
+﻿from __future__ import annotations
+
+from pathlib import Path
+
+import joblib
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from src.api import app as api_app
+from src.features.build_features import build_churn_features
+
+
+def test_health_and_predict_endpoints(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    featured_x = build_churn_features(
+        pd.DataFrame(
+            [
+                {
+                    "tenure_months": 2.0,
+                    "monthly_spend": 400.0,
+                    "support_calls": 3.0,
+                    "last_login_days": 30.0,
+                    "contract_type": "Month-to-Month",
+                    "payment_method": "UPI",
+                },
+                {
+                    "tenure_months": 12.0,
+                    "monthly_spend": 1200.0,
+                    "support_calls": 0.0,
+                    "last_login_days": 2.0,
+                    "contract_type": "Yearly",
+                    "payment_method": "Card",
+                },
+            ]
+        )
+    )
+    num_cols = featured_x.select_dtypes(include=["number"]).columns.tolist()
+    cat_cols = [c for c in featured_x.columns if c not in num_cols]
+    for col in cat_cols:
+        featured_x[col] = featured_x[col].astype(str)
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            (
+                "num",
+                Pipeline(
+                    steps=[
+                        ("imputer", SimpleImputer(strategy="median")),
+                        ("scaler", StandardScaler()),
+                    ]
+                ),
+                num_cols,
+            ),
+            (
+                "cat",
+                Pipeline(
+                    steps=[
+                        ("imputer", SimpleImputer(strategy="most_frequent")),
+                        ("onehot", OneHotEncoder(handle_unknown="ignore")),
+                    ]
+                ),
+                cat_cols,
+            ),
+        ]
+    )
+    pipe = Pipeline(
+        steps=[
+            ("prep", preprocessor),
+            ("clf", DummyClassifier(strategy="prior")),
+        ]
+    )
+    pipe.fit(featured_x, pd.Series([1, 0]))
+
+    model_file = tmp_path / "api_test_model.joblib"
+    joblib.dump(pipe, model_file)
+    monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", model_file)
+
+    with TestClient(api_app.app) as client:
+        health_resp = client.get("/health")
+        assert health_resp.status_code == 200
+        assert health_resp.json()["status"] == "ok"
+        assert health_resp.json()["model_loaded"] is True
+
+        pred_resp = client.post(
+            "/predict",
+            json={
+                "tenure_months": 2,
+                "monthly_spend": 400,
+                "support_calls": 3,
+                "last_login_days": 30,
+            },
+        )
+        assert pred_resp.status_code == 200
+        body = pred_resp.json()
+        assert 0.0 <= body["churn_probability"] <= 1.0
+        assert body["churn_prediction"] in (0, 1)
