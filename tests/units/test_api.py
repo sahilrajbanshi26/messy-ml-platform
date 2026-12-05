@@ -16,9 +16,7 @@ from src.api import app as api_app
 from src.features.build_features import build_churn_features
 
 
-def test_health_and_predict_endpoints(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _build_test_model() -> Pipeline:
     featured_x = build_churn_features(
         pd.DataFrame(
             [
@@ -77,10 +75,25 @@ def test_health_and_predict_endpoints(
         ]
     )
     pipe.fit(featured_x, pd.Series([1, 0]))
+    return pipe
+
+
+def test_health_auth_cors_and_predict_endpoints(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
+    monkeypatch.setenv("CORS_ORIGINS", "https://client.example.com")
 
     model_file = tmp_path / "api_test_model.joblib"
-    joblib.dump(pipe, model_file)
+    joblib.dump(_build_test_model(), model_file)
     monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", model_file)
+
+    sample_payload = {
+        "tenure_months": 2,
+        "monthly_spend": 400,
+        "support_calls": 3,
+        "last_login_days": 30,
+    }
 
     with TestClient(api_app.app) as client:
         health_resp = client.get("/health")
@@ -88,16 +101,45 @@ def test_health_and_predict_endpoints(
         assert health_resp.json()["status"] == "ok"
         assert health_resp.json()["model_loaded"] is True
 
+        unauth_resp = client.post("/predict", json=sample_payload)
+        assert unauth_resp.status_code == 401
+        assert unauth_resp.json()["path"] == "/predict"
+
+        cors_resp = client.options(
+            "/predict",
+            headers={
+                "Origin": "https://client.example.com",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert cors_resp.status_code == 200
+        assert cors_resp.headers["access-control-allow-origin"] == "https://client.example.com"
+
         pred_resp = client.post(
             "/predict",
-            json={
-                "tenure_months": 2,
-                "monthly_spend": 400,
-                "support_calls": 3,
-                "last_login_days": 30,
-            },
+            json=sample_payload,
+            headers={"X-API-Key": "test-secret-key"},
         )
         assert pred_resp.status_code == 200
         body = pred_resp.json()
         assert 0.0 <= body["churn_probability"] <= 1.0
         assert body["churn_prediction"] in (0, 1)
+
+
+def test_unhandled_error_returns_structured_500(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
+    model_file = tmp_path / "api_test_model.joblib"
+    joblib.dump(_build_test_model(), model_file)
+    monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", model_file)
+
+    with TestClient(api_app.app, raise_server_exceptions=False) as client:
+        client.app.state.model = None
+        err_resp = client.post(
+            "/predict",
+            json={"tenure_months": 1},
+            headers={"X-API-Key": "test-secret-key"},
+        )
+        assert err_resp.status_code == 503
+        assert err_resp.json()["path"] == "/predict"
