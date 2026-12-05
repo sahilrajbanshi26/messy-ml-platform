@@ -48,3 +48,61 @@ def test_compute_batch_drift_detects_ok_and_alert_shifts() -> None:
     )
     assert alert_report["status"] == "alert"
     assert alert_report["max_psi"] >= 0.2
+
+def test_pipeline_forwards_reference_batch_id(monkeypatch) -> None:
+    from src.pipeline import run_pipeline
+
+    sample_df = pd.DataFrame(
+        [
+            {
+                "customer_id": "C1",
+                "tenure_months": "3",
+                "monthly_spend": "500",
+                "support_calls": "1",
+                "last_login_days": "5",
+                "churn": "0",
+            },
+            {
+                "customer_id": "C2",
+                "tenure_months": "8",
+                "monthly_spend": "900",
+                "support_calls": "2",
+                "last_login_days": "12",
+                "churn": "1",
+            },
+        ]
+    )
+
+    class _DummyVal:
+        valid_df = sample_df
+        invalid_df = pd.DataFrame()
+
+    class _DummyClean:
+        cleaned_df = sample_df
+        quarantine_df = pd.DataFrame()
+
+    captured: dict[str, object] = {}
+
+    def _fake_drift(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {"status": "ok", "max_psi": 0.0}
+
+    monkeypatch.setattr(run_pipeline, "load_raw_csv", lambda _p: sample_df)
+    monkeypatch.setattr(run_pipeline, "validate_churn_dataframe", lambda _df: _DummyVal())
+    monkeypatch.setattr(
+        run_pipeline, "clean_and_quarantine_churn", lambda _v, _b: _DummyClean()
+    )
+    monkeypatch.setattr(run_pipeline, "compute_batch_drift", _fake_drift)
+    monkeypatch.setattr(
+        run_pipeline, "train_churn_model", lambda batch_id=None: {"accuracy": 1.0}
+    )
+
+    out = run_pipeline.run_end_to_end_pipeline(
+        csv_path="dummy.csv",
+        batch_id="batch_cur_02",
+        reference_batch_id="batch_seed_01",
+        persist_to_mongo=False,
+    )
+
+    assert out["batch_id"] == "batch_cur_02"
+    assert captured["reference_batch_id"] == "batch_seed_01"

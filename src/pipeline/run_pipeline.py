@@ -17,6 +17,7 @@ from src.validation.validate_churn import validate_churn_dataframe
 def run_end_to_end_pipeline(
     csv_path: str | Path = "data/raw/churn_messy_seed_42.csv",
     batch_id: str | None = None,
+    reference_batch_id: str | None = None,
     persist_to_mongo: bool = True,
 ) -> dict[str, Any]:
     active_batch_id = batch_id or build_batch_id()
@@ -41,6 +42,7 @@ def run_end_to_end_pipeline(
     drift_summary = compute_batch_drift(
         current_df=clean_res.cleaned_df,
         batch_id=active_batch_id,
+        reference_batch_id=reference_batch_id,
         persist_report=persist_to_mongo,
     )
     train_metrics = train_churn_model(batch_id=active_batch_id if persist_to_mongo else None)
@@ -63,6 +65,11 @@ def main() -> None:
     )
     parser.add_argument("--batch-id", default=None, help="Optional explicit batch ID.")
     parser.add_argument(
+        "--reference-batch-id",
+        default=None,
+        help="Optional baseline batch ID for drift comparison.",
+    )
+    parser.add_argument(
         "--no-mongo",
         action="store_true",
         help="Skip MongoDB persistence step.",
@@ -71,6 +78,7 @@ def main() -> None:
     summary = run_end_to_end_pipeline(
         csv_path=args.csv_path,
         batch_id=args.batch_id,
+        reference_batch_id=args.reference_batch_id,
         persist_to_mongo=not args.no_mongo,
     )
     print("PIPELINE_SUMMARY:", summary)
