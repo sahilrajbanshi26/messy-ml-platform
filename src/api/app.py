@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +11,12 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from src.database.mongo import get_mongo_db
 from src.features.build_features import build_churn_features
 from src.models.train_churn import ARTIFACT_DIR
 
 DEFAULT_MODEL_PATH = ARTIFACT_DIR / "churn_logreg.joblib"
+PREDICTION_LOG_COLLECTION = "prediction_logs"
 
 
 class ChurnPredictionRequest(BaseModel):
@@ -29,6 +32,24 @@ class ChurnPredictionResponse(BaseModel):
     churn_probability: float
     churn_prediction: int
     model_path: str
+
+
+def _log_prediction_best_effort(
+    payload: ChurnPredictionRequest,
+    response: ChurnPredictionResponse,
+) -> None:
+    doc: dict[str, Any] = {
+        "logged_at": datetime.now(UTC),
+        "model_path": response.model_path,
+        "churn_probability": response.churn_probability,
+        "churn_prediction": response.churn_prediction,
+        "inputs": payload.model_dump(),
+    }
+    try:
+        db = get_mongo_db()
+        db[PREDICTION_LOG_COLLECTION].insert_one(doc)
+    except Exception:
+        return
 
 
 @asynccontextmanager
@@ -60,8 +81,10 @@ def predict(payload: ChurnPredictionRequest) -> ChurnPredictionResponse:
     featured_df = build_churn_features(raw_df)
     prob = float(model.predict_proba(featured_df)[0, 1])
     pred = int(prob >= 0.5)
-    return ChurnPredictionResponse(
+    result = ChurnPredictionResponse(
         churn_probability=round(prob, 4),
         churn_prediction=pred,
         model_path=app.state.model_path,
     )
+    _log_prediction_best_effort(payload, result)
+    return result

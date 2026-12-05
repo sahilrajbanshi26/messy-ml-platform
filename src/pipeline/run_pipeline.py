@@ -9,6 +9,7 @@ import pandas as pd
 from src.database.persist_batch import persist_churn_batch
 from src.ingestion.ingest_csv import build_batch_id, load_raw_csv
 from src.models.train_churn import train_churn_model
+from src.monitoring.drift_check import compute_batch_drift
 from src.preprocessing.clean_churn import clean_and_quarantine_churn
 from src.validation.validate_churn import validate_churn_dataframe
 
@@ -37,10 +38,16 @@ def run_end_to_end_pipeline(
             source_name=source_path.name,
         )
 
+    drift_summary = compute_batch_drift(
+        current_df=clean_res.cleaned_df,
+        batch_id=active_batch_id,
+        persist_report=persist_to_mongo,
+    )
     train_metrics = train_churn_model(batch_id=active_batch_id if persist_to_mongo else None)
     return {
         "batch_id": active_batch_id,
         "persisted": persist_counts,
+        "drift": drift_summary,
         "training": train_metrics,
     }
 
