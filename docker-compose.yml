@@ -51,6 +51,21 @@
     depends_on:
       - prometheus
     restart: unless-stopped
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: churn-ui
+    command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      - PYTHONPATH=.
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
 
 volumes:
   mongo_data:
