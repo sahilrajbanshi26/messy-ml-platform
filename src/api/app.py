@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -17,6 +18,23 @@ from pydantic import BaseModel, Field
 from src.database.mongo import get_mongo_db
 from src.features.build_features import build_churn_features
 from src.models.train_churn import ARTIFACT_DIR
+
+
+def _resolve_model_path(default_path: str = "artifacts/models/churn_logreg.joblib") -> str:
+    env_path = os.getenv("MODEL_PATH", "").strip()
+    if env_path:
+        return env_path
+    latest_file = Path("artifacts/models/latest.json")
+    if latest_file.exists():
+        try:
+            latest_data = json.loads(latest_file.read_text(encoding="utf-8"))
+            candidate = str(latest_data.get("artifact_path", "")).strip()
+            if candidate and Path(candidate).exists():
+                return candidate
+        except Exception:
+            pass
+    return default_path
+
 
 DEFAULT_MODEL_PATH = ARTIFACT_DIR / "churn_logreg.joblib"
 PREDICTION_LOG_COLLECTION = "prediction_logs"
