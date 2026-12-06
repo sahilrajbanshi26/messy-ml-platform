@@ -18,6 +18,50 @@ tab_predict, tab_batch, tab_registry, tab_obs = st.tabs(
 )
 
 
+REQUIRED_BATCH_COLUMNS: list[str] = [
+    "age",
+    "tenure_months",
+    "monthly_spend",
+    "support_calls",
+    "last_login_days",
+    "contract_type",
+    "payment_method",
+]
+
+
+def validate_batch_columns(df: pd.DataFrame) -> list[str]:
+    return [col for col in REQUIRED_BATCH_COLUMNS if col not in df.columns]
+
+
+def score_batch_dataframe(
+    df: pd.DataFrame,
+    predict_fn: callable,
+) -> pd.DataFrame:
+    scored_rows: list[dict] = []
+    for _, row in df.iterrows():
+        record = {
+            "age": int(row["age"]),
+            "tenure_months": int(row["tenure_months"]),
+            "monthly_spend": float(row["monthly_spend"]),
+            "support_calls": int(row["support_calls"]),
+            "last_login_days": int(row["last_login_days"]),
+            "contract_type": str(row["contract_type"]),
+            "payment_method": str(row["payment_method"]),
+        }
+        out_row = dict(record)
+        try:
+            res = predict_fn(record)
+            out_row["prediction"] = res.get("prediction")
+            out_row["churn_probability"] = res.get("churn_probability", res.get("probability"))
+            out_row["model_version"] = res.get("model_version")
+        except (URLError, HTTPError, ValueError) as exc:
+            out_row["prediction"] = None
+            out_row["churn_probability"] = None
+            out_row["model_version"] = f"error: {exc}"
+        scored_rows.append(out_row)
+    return pd.DataFrame(scored_rows)
+
+
 def _post_prediction(api_url: str, api_key: str, payload: dict) -> dict:
     req = Request(
         api_url,
@@ -190,5 +234,6 @@ with tab_obs:
     )
     st.markdown("- **Prometheus Metrics & Targets:** `http://localhost:9090/targets`")
     st.markdown(
-        "- **Grafana Dashboard (`churn-mlops-overview`):** `http://localhost:3000` (`admin` / `admin`)"
+        "- **Grafana Dashboard (`churn-mlops-overview`):** "
+        "`http://localhost:3000` (`admin` / `admin`)"
     )
