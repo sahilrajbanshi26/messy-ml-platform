@@ -36,6 +36,15 @@ def _resolve_model_path(default_path: str = "artifacts/models/churn_logreg.jobli
     return default_path
 
 
+from prometheus_client import Counter
+from prometheus_fastapi_instrumentator import Instrumentator
+
+CHURN_PREDICTIONS_TOTAL = Counter(
+    "churn_predictions_total",
+    "Total number of churn predictions served",
+    labelnames=["prediction", "model_version"],
+)
+
 DEFAULT_MODEL_PATH = ARTIFACT_DIR / "churn_logreg.joblib"
 PREDICTION_LOG_COLLECTION = "prediction_logs"
 API_KEY_HEADER_NAME = "X-API-Key"
@@ -120,6 +129,10 @@ def _add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 app = FastAPI(title="Customer Churn Inference API", version="0.1.0", lifespan=lifespan)
+
+Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(
+    app, endpoint="/metrics", include_in_schema=False
+)
 
 
 @app.middleware("http")

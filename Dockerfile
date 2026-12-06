@@ -17,6 +17,8 @@ RUN pip install --no-cache-dir \
     numpy \
     scikit-learn \
     joblib \
+    prometheus-fastapi-instrumentator \
+    prometheus-client \
     pydantic \
     pydantic-settings
 
