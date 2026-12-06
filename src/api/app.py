@@ -13,6 +13,8 @@ import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Security, status
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
+from prometheus_client import Counter
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 from src.database.mongo import get_mongo_db
@@ -35,9 +37,6 @@ def _resolve_model_path(default_path: str = "artifacts/models/churn_logreg.jobli
             pass
     return default_path
 
-
-from prometheus_client import Counter
-from prometheus_fastapi_instrumentator import Instrumentator
 
 CHURN_PREDICTIONS_TOTAL = Counter(
     "churn_predictions_total",
