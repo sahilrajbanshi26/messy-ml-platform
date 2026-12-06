@@ -50,9 +50,7 @@ def clean_and_quarantine_churn(
             ]
         )
         quarantine_df = (
-            pd.concat(quarantine_parts, ignore_index=True)
-            if quarantine_parts
-            else pd.DataFrame()
+            pd.concat(quarantine_parts, ignore_index=True) if quarantine_parts else pd.DataFrame()
         )
         return CleaningResult(
             cleaned_df=empty_cleaned,

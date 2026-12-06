@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import pandas as pd
 
@@ -49,6 +49,7 @@ def test_compute_batch_drift_detects_ok_and_alert_shifts() -> None:
     assert alert_report["status"] == "alert"
     assert alert_report["max_psi"] >= 0.2
 
+
 def test_pipeline_forwards_reference_batch_id(monkeypatch) -> None:
     from src.pipeline import run_pipeline
 
@@ -89,13 +90,9 @@ def test_pipeline_forwards_reference_batch_id(monkeypatch) -> None:
 
     monkeypatch.setattr(run_pipeline, "load_raw_csv", lambda _p: sample_df)
     monkeypatch.setattr(run_pipeline, "validate_churn_dataframe", lambda _df: _DummyVal())
-    monkeypatch.setattr(
-        run_pipeline, "clean_and_quarantine_churn", lambda _v, _b: _DummyClean()
-    )
+    monkeypatch.setattr(run_pipeline, "clean_and_quarantine_churn", lambda _v, _b: _DummyClean())
     monkeypatch.setattr(run_pipeline, "compute_batch_drift", _fake_drift)
-    monkeypatch.setattr(
-        run_pipeline, "train_churn_model", lambda batch_id=None: {"accuracy": 1.0}
-    )
+    monkeypatch.setattr(run_pipeline, "train_churn_model", lambda batch_id=None: {"accuracy": 1.0})
 
     out = run_pipeline.run_end_to_end_pipeline(
         csv_path="dummy.csv",

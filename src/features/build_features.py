@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import pandas as pd
 
@@ -22,9 +22,7 @@ def build_churn_features(df: pd.DataFrame) -> pd.DataFrame:
     tenure = pd.to_numeric(features.get("tenure_months", 0), errors="coerce").fillna(0.0)
     spend = pd.to_numeric(features.get("monthly_spend", 0), errors="coerce").fillna(0.0)
     calls = pd.to_numeric(features.get("support_calls", 0), errors="coerce").fillna(0.0)
-    login_days = pd.to_numeric(
-        features.get("last_login_days", 0), errors="coerce"
-    ).fillna(0.0)
+    login_days = pd.to_numeric(features.get("last_login_days", 0), errors="coerce").fillna(0.0)
 
     features["tenure_months"] = tenure
     features["monthly_spend"] = spend

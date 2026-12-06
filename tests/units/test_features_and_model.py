@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from pathlib import Path
 
@@ -32,9 +32,7 @@ def test_build_churn_features_handles_zero_tenure_and_ratios() -> None:
     assert "churn" in featured.columns
 
 
-def test_train_churn_model_writes_artifact(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_train_churn_model_writes_artifact(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     sample_df = pd.DataFrame(
         [
             {
@@ -50,9 +48,7 @@ def test_train_churn_model_writes_artifact(
             for i in range(20)
         ]
     )
-    monkeypatch.setattr(
-        train_module, "load_cleaned_records_df", lambda batch_id=None: sample_df
-    )
+    monkeypatch.setattr(train_module, "load_cleaned_records_df", lambda batch_id=None: sample_df)
     artifact_file = tmp_path / "test_churn_model.joblib"
 
     metrics = train_module.train_churn_model(output_path=artifact_file)

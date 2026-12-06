@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import argparse
 from datetime import UTC, datetime
@@ -36,9 +36,7 @@ def ingest_csv_to_mongo(csv_path: str | Path, batch_id: str | None = None) -> in
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Ingest raw customer churn CSV into MongoDB."
-    )
+    parser = argparse.ArgumentParser(description="Ingest raw customer churn CSV into MongoDB.")
     parser.add_argument("--csv-path", required=True, help="Path to raw churn CSV file.")
     parser.add_argument("--batch-id", default=None, help="Optional batch identifier.")
     args = parser.parse_args()

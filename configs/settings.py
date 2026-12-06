@@ -1,4 +1,4 @@
-﻿from functools import lru_cache
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field
@@ -21,9 +21,7 @@ class Settings(BaseSettings):
     mongodb_uri: str = Field(default="mongodb://localhost:27017", alias="MONGODB_URI")
     mongodb_db_name: str = Field(default="churn_mlops", alias="MONGODB_DB_NAME")
 
-    mlflow_tracking_uri: str = Field(
-        default="http://localhost:5000", alias="MLFLOW_TRACKING_URI"
-    )
+    mlflow_tracking_uri: str = Field(default="http://localhost:5000", alias="MLFLOW_TRACKING_URI")
     mlflow_experiment_name: str = Field(
         default="customer_churn_prediction", alias="MLFLOW_EXPERIMENT_NAME"
     )

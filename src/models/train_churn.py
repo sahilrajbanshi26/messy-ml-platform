@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
@@ -28,8 +28,23 @@ def _find_target_column(df: pd.DataFrame) -> str | None:
 
 
 def _normalize_target(series: pd.Series) -> pd.Series:
-    mapped = series.astype(str).str.strip().str.lower().map(
-        {"1": 1, "1.0": 1, "true": 1, "yes": 1, "churn": 1, "0": 0, "0.0": 0, "false": 0, "no": 0}
+    mapped = (
+        series.astype(str)
+        .str.strip()
+        .str.lower()
+        .map(
+            {
+                "1": 1,
+                "1.0": 1,
+                "true": 1,
+                "yes": 1,
+                "churn": 1,
+                "0": 0,
+                "0.0": 0,
+                "false": 0,
+                "no": 0,
+            }
+        )
     )
     numeric = pd.to_numeric(mapped, errors="coerce")
     if numeric.isna().any():
@@ -45,9 +60,7 @@ def train_churn_model(
     featured = build_churn_features(raw_cleaned)
     target_col = _find_target_column(featured)
     if featured.empty or target_col is None:
-        raise ValueError(
-            f"No featured records with target column ({TARGET_CANDIDATES}) available."
-        )
+        raise ValueError(f"No featured records with target column ({TARGET_CANDIDATES}) available.")
 
     y = _normalize_target(featured[target_col])
     drop_cols = BASE_DROP_COLS | set(TARGET_CANDIDATES)

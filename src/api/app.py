@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -99,6 +99,7 @@ def _add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     out["is_inactive_30d"] = (out["last_login_days"] >= 30).astype(int)
     out["is_high_support_3plus"] = (out["support_calls"] >= 3).astype(int)
     return out
+
 
 app = FastAPI(title="Customer Churn Inference API", version="0.1.0", lifespan=lifespan)
 
