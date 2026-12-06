@@ -6,8 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lint-and-test:
+  lint-and-format:
+    name: Ruff Lint & Format Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -18,13 +23,36 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+      - name: Install Ruff
+        run: pip install ruff
 
-      - name: Lint with Ruff
+      - name: Run Ruff Lint
         run: ruff check .
 
-      - name: Run unit tests with Pytest
-        run: pytest -v
+      - name: Run Ruff Format Check
+        run: ruff format --check .
+
+  test:
+    name: Pytest Unit Tests
+    needs: lint-and-format
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install core dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff pytest pytest-mock
+          pip install fastapi uvicorn pymongo pandas numpy scikit-learn joblib pydantic pydantic-settings
+
+      - name: Run Unit Tests
+        env:
+          PYTHONPATH: .
+        run: pytest tests/units/ -v
