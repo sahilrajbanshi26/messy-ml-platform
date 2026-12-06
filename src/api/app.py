@@ -48,6 +48,7 @@ def verify_api_key(provided_key: str | None = Security(api_key_header)) -> str:
 
 
 class ChurnPredictionRequest(BaseModel):
+    age: float = Field(default=30.0, ge=0.0)
     tenure_months: float = Field(default=0.0, ge=0.0)
     monthly_spend: float = Field(default=0.0, ge=0.0)
     support_calls: float = Field(default=0.0, ge=0.0)
@@ -89,6 +90,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.model_path = str(model_path)
     yield
 
+
+def _add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["estimated_total_spend"] = out["tenure_months"] * out["monthly_spend"]
+    out["calls_per_tenure_month"] = out["support_calls"] / out["tenure_months"].clip(lower=1.0)
+    out["spend_per_call"] = out["monthly_spend"] / out["support_calls"].clip(lower=1.0)
+    out["is_inactive_30d"] = (out["last_login_days"] >= 30).astype(int)
+    out["is_high_support_3plus"] = (out["support_calls"] >= 3).astype(int)
+    return out
 
 app = FastAPI(title="Customer Churn Inference API", version="0.1.0", lifespan=lifespan)
 

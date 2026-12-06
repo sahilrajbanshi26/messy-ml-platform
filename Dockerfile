@@ -1,16 +1,24 @@
 ﻿FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
 COPY src ./src
 COPY configs ./configs
 
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir \
+    fastapi \
+    "uvicorn[standard]" \
+    pymongo \
+    pandas \
+    numpy \
+    scikit-learn \
+    joblib \
+    pydantic \
+    pydantic-settings
 
 EXPOSE 8000
 
