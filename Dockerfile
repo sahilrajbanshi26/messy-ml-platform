@@ -1,10 +1,9 @@
 ﻿FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
-
 WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
 COPY src ./src
 COPY configs ./configs
@@ -13,7 +12,8 @@ COPY artifacts ./artifacts
 RUN pip install --no-cache-dir \
     fastapi \
     "uvicorn[standard]" \
-    pymongo \
+    "pymongo[srv]" \
+    python-dotenv \
     pandas \
     numpy \
     scikit-learn \
@@ -23,6 +23,8 @@ RUN pip install --no-cache-dir \
     pydantic \
     pydantic-settings
 
-EXPOSE 8000
+RUN if [ ! -f "artifacts/models/churn_logreg.joblib" ]; then \
+        python -m src.models.train_churn; \
+    fi
 
-CMD ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn src.api.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
