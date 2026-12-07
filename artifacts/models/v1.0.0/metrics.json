@@ -1,0 +1,17 @@
+{
+  "selected_model": "logreg_baseline",
+  "baseline_logreg": {
+    "roc_auc": 0.7579,
+    "precision": 0.4,
+    "recall": 0.0476,
+    "f1": 0.0851,
+    "accuracy": 0.8208
+  },
+  "challenger_rf": {
+    "roc_auc": 0.6955,
+    "precision": 0.4444,
+    "recall": 0.0952,
+    "f1": 0.1569,
+    "accuracy": 0.8208
+  }
+}

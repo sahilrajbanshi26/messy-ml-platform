@@ -171,7 +171,7 @@ with tab_batch:
                 scored_rows: list[dict] = []
                 progress = st.progress(0.0, text="Scoring customers...")
                 total = len(df)
-                for idx, row in df.iterrows():
+                for _, row in df.iterrows():
                     record = {
                         "age": int(row["age"]),
                         "tenure_months": int(row["tenure_months"]),

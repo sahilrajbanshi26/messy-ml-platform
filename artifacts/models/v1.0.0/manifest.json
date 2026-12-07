@@ -1,0 +1,28 @@
+{
+  "model_version": "v1.0.0",
+  "selected_model": "logreg_baseline",
+  "created_at_utc": "2026-12-06T18:44:01.035365+00:00",
+  "git_commit": "739f1db",
+  "data_source": "synthetic_churn_seed_42",
+  "dataset_sha256_16": "4cddca9b9b444f5d",
+  "rows_total": 1200,
+  "features": {
+    "numeric": [
+      "age",
+      "tenure_months",
+      "monthly_spend",
+      "support_calls",
+      "last_login_days",
+      "estimated_total_spend",
+      "calls_per_tenure_month",
+      "spend_per_call",
+      "is_inactive_30d",
+      "is_high_support_3plus"
+    ],
+    "categorical": [
+      "contract_type",
+      "payment_method"
+    ]
+  },
+  "artifact_path": "artifacts/models/v1.0.0/model.joblib"
+}

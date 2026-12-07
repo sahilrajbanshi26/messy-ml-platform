@@ -1,0 +1,7 @@
+{
+  "model_version": "v1.0.0",
+  "selected_model": "logreg_baseline",
+  "artifact_path": "artifacts/models/v1.0.0/model.joblib",
+  "manifest_path": "artifacts/models/v1.0.0/manifest.json",
+  "metrics_path": "artifacts/models/v1.0.0/metrics.json"
+}
