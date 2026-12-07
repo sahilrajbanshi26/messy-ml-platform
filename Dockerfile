@@ -8,6 +8,7 @@ WORKDIR /app
 
 COPY src ./src
 COPY configs ./configs
+COPY artifacts ./artifacts
 
 RUN pip install --no-cache-dir \
     fastapi \
