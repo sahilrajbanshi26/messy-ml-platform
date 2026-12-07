@@ -5,7 +5,7 @@ WORKDIR /app
 COPY src ./src
 COPY configs ./configs
 
-RUN pip install --no-cache-dir streamlit
+RUN pip install --no-cache-dir streamlit pandas
 
 EXPOSE 8501
 

@@ -20,7 +20,8 @@
       MONGODB_URI: mongodb://mongo:27017
       MONGODB_DB_NAME: churn_mlops
       CHURN_API_KEY: ${CHURN_API_KEY:-dev-local-churn-key}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:8000}
+      PORT: 8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:8000,http://localhost:8501}
     ports:
       - "8000:8000"
     volumes:
@@ -59,6 +60,9 @@
     command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
     environment:
       - PYTHONPATH=.
+      - CHURN_API_URL=http://api:8000/predict
+      - CHURN_API_PUBLIC_URL=http://localhost:8000
+      - CHURN_API_KEY=${CHURN_API_KEY:-dev-local-churn-key}
     volumes:
       - ./artifacts:/app/artifacts:ro
     ports:

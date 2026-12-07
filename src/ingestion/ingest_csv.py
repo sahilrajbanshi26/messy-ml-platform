@@ -23,7 +23,9 @@ def load_raw_csv(csv_path: str | Path) -> pd.DataFrame:
 def ingest_csv_to_mongo(csv_path: str | Path, batch_id: str | None = None) -> int:
     active_batch_id = batch_id or build_batch_id()
     df = load_raw_csv(csv_path)
-    records: list[dict[str, Any]] = df.to_dict(orient="records")
+    records: list[dict[str, Any]] = [
+        {str(key): value for key, value in row.items()} for row in df.to_dict(orient="records")
+    ]
     now_utc = datetime.now(UTC)
     for row in records:
         row["batch_id"] = active_batch_id

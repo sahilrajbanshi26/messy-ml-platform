@@ -20,6 +20,9 @@ def run_end_to_end_pipeline(
     reference_batch_id: str | None = None,
     persist_to_mongo: bool = True,
 ) -> dict[str, Any]:
+    if not persist_to_mongo and reference_batch_id:
+        raise ValueError("reference_batch_id requires MongoDB persistence.")
+
     active_batch_id = batch_id or build_batch_id()
     source_path = Path(csv_path)
     raw_df = load_raw_csv(source_path)
@@ -41,11 +44,15 @@ def run_end_to_end_pipeline(
 
     drift_summary = compute_batch_drift(
         current_df=clean_res.cleaned_df,
+        reference_df=None if persist_to_mongo else pd.DataFrame(),
         batch_id=active_batch_id,
         reference_batch_id=reference_batch_id,
         persist_report=persist_to_mongo,
     )
-    train_metrics = train_churn_model(batch_id=active_batch_id if persist_to_mongo else None)
+    train_metrics = train_churn_model(
+        batch_id=active_batch_id if persist_to_mongo else None,
+        records_df=None if persist_to_mongo else clean_res.cleaned_df,
+    )
     return {
         "batch_id": active_batch_id,
         "persisted": persist_counts,

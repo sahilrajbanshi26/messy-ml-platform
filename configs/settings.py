@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     mongodb_uri: str = Field(default="mongodb://localhost:27017", alias="MONGODB_URI")
     mongodb_db_name: str = Field(default="churn_mlops", alias="MONGODB_DB_NAME")
 
+    postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")
+    postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")
+    postgres_db: str = Field(default="churn_mlops", alias="POSTGRES_DB")
+    postgres_user: str = Field(default="mlops_user", alias="POSTGRES_USER")
+    postgres_password: str = Field(default="change_me_local_only", alias="POSTGRES_PASSWORD")
+
     mlflow_tracking_uri: str = Field(default="http://localhost:5000", alias="MLFLOW_TRACKING_URI")
     mlflow_experiment_name: str = Field(
         default="customer_churn_prediction", alias="MLFLOW_EXPERIMENT_NAME"
@@ -36,6 +42,13 @@ class Settings(BaseSettings):
 
     api_host: str = Field(default="0.0.0.0", alias="API_HOST")
     api_port: int = Field(default=8000, alias="API_PORT")
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+psycopg2://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
 
 
 @lru_cache

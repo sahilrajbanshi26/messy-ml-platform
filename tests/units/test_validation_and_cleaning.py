@@ -60,7 +60,7 @@ def test_validate_and_clean_splits_valid_duplicates_and_invalid_rows() -> None:
     assert validation.total_rows == 3
     assert validation.valid_count == 2
     assert validation.invalid_count == 1
-    assert "invalid_or_corrupt_customer_id" in validation.invalid_df.loc[0, "rejection_reason"]
+    assert "invalid_or_corrupt_customer_id" in str(validation.invalid_df.loc[0, "rejection_reason"])
 
     cleaning = clean_and_quarantine_churn(validation, batch_id="batch_test_001")
 
@@ -70,3 +70,15 @@ def test_validate_and_clean_splits_valid_duplicates_and_invalid_rows() -> None:
     assert cleaning.cleaned_df.loc[0, "monthly_spend"] == 79.5
     assert cleaning.cleaned_df.loc[0, "batch_id"] == "batch_test_001"
     assert "duplicate_customer_id" in cleaning.quarantine_df["rejection_reason"].values
+
+
+def test_validate_handles_non_default_dataframe_index() -> None:
+    raw_df = _sample_raw_df()
+    raw_df.index = [10, 20, 30]
+
+    validation = validate_churn_dataframe(raw_df)
+
+    assert validation.total_rows == 3
+    assert validation.valid_count == 2
+    assert validation.invalid_count == 1
+    assert "invalid_or_corrupt_customer_id" in str(validation.invalid_df.loc[0, "rejection_reason"])

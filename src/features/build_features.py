@@ -19,10 +19,15 @@ def build_churn_features(df: pd.DataFrame) -> pd.DataFrame:
         return df.copy()
 
     features = df.copy()
-    tenure = pd.to_numeric(features.get("tenure_months", 0), errors="coerce").fillna(0.0)
-    spend = pd.to_numeric(features.get("monthly_spend", 0), errors="coerce").fillna(0.0)
-    calls = pd.to_numeric(features.get("support_calls", 0), errors="coerce").fillna(0.0)
-    login_days = pd.to_numeric(features.get("last_login_days", 0), errors="coerce").fillna(0.0)
+
+    def numeric_column(name: str) -> pd.Series:
+        values = features[name] if name in features else pd.Series(0.0, index=features.index)
+        return pd.to_numeric(values, errors="coerce").fillna(0.0)
+
+    tenure = numeric_column("tenure_months")
+    spend = numeric_column("monthly_spend")
+    calls = numeric_column("support_calls")
+    login_days = numeric_column("last_login_days")
 
     features["tenure_months"] = tenure
     features["monthly_spend"] = spend

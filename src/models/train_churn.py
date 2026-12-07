@@ -55,8 +55,11 @@ def _normalize_target(series: pd.Series) -> pd.Series:
 def train_churn_model(
     batch_id: str | None = None,
     output_path: Path = ARTIFACT_DIR / "churn_logreg.joblib",
+    records_df: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    raw_cleaned = load_cleaned_records_df(batch_id=batch_id)
+    raw_cleaned = (
+        records_df.copy() if records_df is not None else load_cleaned_records_df(batch_id=batch_id)
+    )
     featured = build_churn_features(raw_cleaned)
     target_col = _find_target_column(featured)
     if featured.empty or target_col is None:

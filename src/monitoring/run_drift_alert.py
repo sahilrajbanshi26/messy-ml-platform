@@ -4,6 +4,7 @@ import argparse
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -59,16 +60,16 @@ def evaluate_drift(
         if cur_missing > max_missing_rate:
             quality_alerts.append(f"{col}: missing_rate={cur_missing:.3f} > {max_missing_rate}")
 
-        ref_vals = reference_df[col].dropna().to_numpy()
-        cur_vals = current_df[col].dropna().to_numpy()
-        stat, p_val = ks_2samp(ref_vals, cur_vals)
+        ref_vals = pd.to_numeric(reference_df[col], errors="coerce").dropna().to_numpy(dtype=float)
+        cur_vals = pd.to_numeric(current_df[col], errors="coerce").dropna().to_numpy(dtype=float)
+        stat, p_val = cast(tuple[float, float], ks_2samp(ref_vals, cur_vals))
         is_drifted = bool(p_val < alpha)
         if is_drifted:
             drifted_cols.append(col)
         features[col] = {
             "test": "ks_2samp",
-            "statistic": round(float(stat), 4),
-            "p_value": round(float(p_val), 6),
+            "statistic": round(stat, 4),
+            "p_value": round(p_val, 6),
             "ref_missing_rate": round(ref_missing, 4),
             "cur_missing_rate": round(cur_missing, 4),
             "drifted": is_drifted,
@@ -88,7 +89,10 @@ def evaluate_drift(
         ref_counts = np.array([(ref_s == c).sum() for c in categories], dtype=float)
         cur_counts = np.array([(cur_s == c).sum() for c in categories], dtype=float)
         table = np.vstack([ref_counts, cur_counts])
-        chi2_stat, p_val, _, _ = chi2_contingency(table)
+        chi2_stat, p_val, _, _ = cast(
+            tuple[float, float, int, np.ndarray],
+            chi2_contingency(table),
+        )
         is_drifted = bool(p_val < alpha)
         if is_drifted:
             drifted_cols.append(col)

@@ -16,7 +16,7 @@ def get_mongo_client() -> MongoClient:
 
 
 def get_mongo_db():
-    db_name = os.getenv("MONGODB_DATABASE", "churn_mlops")
+    db_name = os.getenv("MONGODB_DB_NAME", os.getenv("MONGODB_DATABASE", "churn_mlops"))
     return get_mongo_client()[db_name]
 
 

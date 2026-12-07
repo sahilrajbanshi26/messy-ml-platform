@@ -12,7 +12,10 @@ def _df_to_records(df: pd.DataFrame, batch_id: str) -> list[dict[str, Any]]:
     if df.empty:
         return []
     clean_df = df.where(pd.notna(df), None)
-    records = clean_df.to_dict(orient="records")
+    records = [
+        {str(key): value for key, value in row.items()}
+        for row in clean_df.to_dict(orient="records")
+    ]
     now_utc = datetime.now(UTC)
     for row in records:
         row["batch_id"] = batch_id

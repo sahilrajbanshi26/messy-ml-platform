@@ -32,6 +32,14 @@ def test_build_churn_features_handles_zero_tenure_and_ratios() -> None:
     assert "churn" in featured.columns
 
 
+def test_build_churn_features_defaults_missing_numeric_inputs() -> None:
+    featured = build_churn_features(pd.DataFrame([{"customer_id": "C1"}]))
+
+    assert featured.loc[0, "estimated_total_spend"] == 0.0
+    assert featured.loc[0, "calls_per_tenure_month"] == 0.0
+    assert featured.loc[0, "spend_per_call"] == 0.0
+
+
 def test_train_churn_model_writes_artifact(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     sample_df = pd.DataFrame(
         [
@@ -56,3 +64,34 @@ def test_train_churn_model_writes_artifact(monkeypatch: pytest.MonkeyPatch, tmp_
     assert artifact_file.exists()
     assert metrics["rows_used"] == 20
     assert 0.0 <= metrics["accuracy"] <= 1.0
+
+
+def test_train_churn_model_can_train_from_provided_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sample_df = pd.DataFrame(
+        [
+            {
+                "customer_id": f"C{i}",
+                "tenure_months": float(i + 1),
+                "monthly_spend": float(300 + i * 100),
+                "support_calls": float(i % 4),
+                "last_login_days": float(i * 5),
+                "contract_type": "Month-to-Month" if i % 2 == 0 else "One-Year",
+                "payment_method": "UPI",
+                "churned": i % 2,
+            }
+            for i in range(20)
+        ]
+    )
+    monkeypatch.setattr(
+        train_module,
+        "load_cleaned_records_df",
+        lambda batch_id=None: pytest.fail(f"MongoDB loader must not be used: {batch_id}"),
+    )
+
+    artifact_file = tmp_path / "no_mongo_model.joblib"
+    metrics = train_module.train_churn_model(records_df=sample_df, output_path=artifact_file)
+
+    assert artifact_file.exists()
+    assert metrics["rows_used"] == 20

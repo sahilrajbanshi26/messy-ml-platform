@@ -19,7 +19,7 @@ class _DummyModel:
 def _make_client(monkeypatch, tmp_path: Path, mongo_db: MagicMock | None = None) -> TestClient:
     fake_model_file = tmp_path / "churn_logreg.joblib"
     fake_model_file.write_bytes(b"dummy")
-    monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", fake_model_file)
+    monkeypatch.setenv("MODEL_PATH", str(fake_model_file))
     monkeypatch.setattr(api_app.joblib, "load", lambda _path: _DummyModel())
     monkeypatch.setattr(
         api_app,
@@ -84,6 +84,7 @@ def test_log_prediction_best_effort_inserts_document(monkeypatch) -> None:
         churn_probability=0.8,
         churn_prediction=1,
         model_path="artifacts/models/churn_logreg.joblib",
+        model_version="churn_logreg",
     )
 
     api_app._log_prediction_best_effort(payload, response)
@@ -109,6 +110,7 @@ def test_log_prediction_best_effort_swallows_errors(monkeypatch) -> None:
         churn_probability=0.2,
         churn_prediction=0,
         model_path="artifacts/models/churn_logreg.joblib",
+        model_version="churn_logreg",
     )
 
     # Should not raise even when Mongo raises ConnectionError

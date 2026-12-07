@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+from collections.abc import Callable
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -12,6 +14,12 @@ import streamlit as st
 st.set_page_config(page_title="messy-ml-platform Demo UI", layout="wide")
 st.title("messy-ml-platform — Interactive Demo Console")
 st.caption("Churn scoring, batch CSV uploads, model registry status, and telemetry links.")
+
+DEFAULT_API_URL = os.getenv("CHURN_API_URL", "http://localhost:8000/predict")
+API_KEY = os.getenv("CHURN_API_KEY", "dev-local-churn-key")
+API_PUBLIC_URL = (
+    os.getenv("CHURN_API_PUBLIC_URL") or os.getenv("APP_URL", "http://localhost:8000")
+).rstrip("/")
 
 tab_predict, tab_batch, tab_registry, tab_obs = st.tabs(
     ["Live Churn Score", "Batch CSV Scoring", "Model Registry & Drift", "Observability"]
@@ -35,7 +43,7 @@ def validate_batch_columns(df: pd.DataFrame) -> list[str]:
 
 def score_batch_dataframe(
     df: pd.DataFrame,
-    predict_fn: callable,
+    predict_fn: Callable[[dict[str, object]], dict[str, object]],
 ) -> pd.DataFrame:
     scored_rows: list[dict] = []
     for _, row in df.iterrows():
@@ -51,7 +59,7 @@ def score_batch_dataframe(
         out_row = dict(record)
         try:
             res = predict_fn(record)
-            out_row["prediction"] = res.get("prediction")
+            out_row["prediction"] = res.get("churn_prediction", res.get("prediction"))
             out_row["churn_probability"] = res.get("churn_probability", res.get("probability"))
             out_row["model_version"] = res.get("model_version")
         except (URLError, HTTPError, ValueError) as exc:
@@ -76,12 +84,7 @@ def _post_prediction(api_url: str, api_key: str, payload: dict) -> dict:
 with tab_predict:
     col1, col2 = st.columns(2)
     with col1:
-        api_url = st.text_input(
-            "Predict Endpoint", "http://localhost:8000/predict", key="single_url"
-        )
-        api_key = st.text_input(
-            "X-API-Key", "dev-local-churn-key", type="password", key="single_key"
-        )
+        api_url = st.text_input("Predict Endpoint", DEFAULT_API_URL, key="single_url")
         age = st.number_input("Age", min_value=18, max_value=100, value=28)
         tenure_months = st.number_input("Tenure (Months)", min_value=0, max_value=120, value=2)
         monthly_spend = st.number_input("Monthly Spend", min_value=0.0, value=400.0, step=10.0)
@@ -90,8 +93,8 @@ with tab_predict:
         last_login_days = st.number_input(
             "Days Since Last Login", min_value=0, max_value=365, value=30
         )
-        contract_type = st.selectbox("Contract Type", ["Month-to-Month", "One-Year", "Two-Year"])
-        payment_method = st.selectbox("Payment Method", ["UPI", "Card", "NetBanking", "Cash"])
+        contract_type = st.selectbox("Contract Type", ["Month-to-Month", "One Year", "Two Year"])
+        payment_method = st.selectbox("Payment Method", ["UPI", "Card", "NetBanking", "AutoDebit"])
 
     if st.button("Score Customer", type="primary"):
         payload = {
@@ -104,7 +107,7 @@ with tab_predict:
             "payment_method": payment_method,
         }
         try:
-            result = _post_prediction(api_url, api_key, payload)
+            result = _post_prediction(api_url, API_KEY, payload)
             st.success("Prediction received")
             st.json(result)
         except (URLError, HTTPError) as exc:
@@ -116,8 +119,7 @@ with tab_batch:
         "Expected columns: age, tenure_months, monthly_spend, support_calls, "
         "last_login_days, contract_type, payment_method."
     )
-    batch_url = st.text_input("Predict Endpoint", "http://localhost:8000/predict", key="batch_url")
-    batch_key = st.text_input("X-API-Key", "dev-local-churn-key", type="password", key="batch_key")
+    batch_url = st.text_input("Predict Endpoint", DEFAULT_API_URL, key="batch_url")
 
     sample_df = pd.DataFrame(
         [
@@ -183,8 +185,8 @@ with tab_batch:
                     }
                     out_row = dict(record)
                     try:
-                        res = _post_prediction(batch_url, batch_key, record)
-                        out_row["prediction"] = res.get("prediction")
+                        res = _post_prediction(batch_url, API_KEY, record)
+                        out_row["prediction"] = res.get("churn_prediction", res.get("prediction"))
                         out_row["churn_probability"] = res.get(
                             "churn_probability", res.get("probability")
                         )
@@ -230,10 +232,10 @@ with tab_registry:
 
 with tab_obs:
     st.markdown(
-        "- **FastAPI Swagger / Health:** `http://localhost:8000/health` and `http://localhost:8000/docs`"
+        f"- **FastAPI Swagger / Health:** [API docs]({API_PUBLIC_URL}/docs) "
+        f"and [API health]({API_PUBLIC_URL}/health)"
     )
-    st.markdown("- **Prometheus Metrics & Targets:** `http://localhost:9090/targets`")
+    st.markdown(f"- **Prometheus Metrics:** [{API_PUBLIC_URL}/metrics]({API_PUBLIC_URL}/metrics)")
     st.markdown(
-        "- **Grafana Dashboard (`churn-mlops-overview`):** "
-        "`http://localhost:3000` (`admin` / `admin`)"
+        "Prometheus and Grafana dashboards are available in the local Docker Compose stack only."
     )

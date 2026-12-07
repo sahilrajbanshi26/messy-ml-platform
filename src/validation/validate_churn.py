@@ -51,7 +51,7 @@ def normalize_column_names(df: pd.DataFrame) -> pd.DataFrame:
 
 def validate_churn_dataframe(df: pd.DataFrame) -> ValidationResult:
     """Validate messy churn rows and split into valid and invalid DataFrames with reasons."""
-    work = normalize_column_names(df)
+    work = normalize_column_names(df).reset_index(drop=True)
 
     missing_cols = [col for col in EXPECTED_CANONICAL_COLUMNS if col not in work.columns]
     if missing_cols:

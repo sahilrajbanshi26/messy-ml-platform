@@ -64,14 +64,22 @@ on Grafana (:3000)                • Drift alert review & links
 | `churn-grafana` | `grafana` | `3000` | `http://localhost:3000` | Grafana dashboard (`admin` / `admin`) provisioned with `churn-mlops-overview` |
 | `churn-mongo` | `mongo` | `27017` | `localhost:27017` | MongoDB 7 persistence layer for batches and records |
 
+The Antideploy application URL opens the Streamlit interface. Nginx routes its
+web traffic to Streamlit and keeps the FastAPI endpoints (including `/predict`,
+`/health`, and `/docs`) available on the same host.
+
 ---
 
 ## Quickstart (Local & Docker)
 
 ### 1. Boot Entire Container Stack
 powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up -d --build
 docker ps --filter "name=churn-"
+
+The default CORS configuration allows the Streamlit UI at `http://localhost:8501`.
+Set a non-demo `CHURN_API_KEY` in `.env` before exposing the API beyond local development.
 
 ### 2. Run Local PowerShell Operator Environment
 powershell
@@ -122,19 +130,19 @@ The Streamlit interface at **`http://localhost:8501`** is designed for retention
 
 #### Tab 1: Live Churn Score
 1. **Open the App:** Navigate to `http://localhost:8501` in any web browser.
-2. **Confirm API Settings:** Ensure the *Predict Endpoint* points to `http://localhost:8000/predict` and the *X-API-Key* field has the valid client key (`dev-local-churn-key`).
+2. **Confirm API Settings:** The *Predict Endpoint* is configured automatically for Docker Compose or Antideploy. The API key is read securely from `CHURN_API_KEY` by the Streamlit server; it is not entered in the browser.
 3. **Enter Customer Information:**
    - **Age:** Customer age (e.g., `28`).
    - **Tenure (Months):** How long they have been subscribed (e.g., `2`).
    - **Monthly Spend:** Average bill amount (e.g., `450.0`).
    - **Support Calls:** Number of customer service contacts (e.g., `4`).
    - **Days Since Last Login:** Activity gap (e.g., `45`).
-   - **Contract Type:** Select `Month-to-Month`, `One-Year`, or `Two-Year`.
-   - **Payment Method:** Select `UPI`, `Card`, `NetBanking`, or `Cash`.
+   - **Contract Type:** Select `Month-to-Month`, `One Year`, or `Two Year`.
+   - **Payment Method:** Select `UPI`, `Card`, `NetBanking`, or `AutoDebit`.
 4. **Generate Risk Assessment:** Click **Score Customer**.
 5. **Review Output:**
-   - `prediction: 1` indicates **High Churn Risk** (immediate outreach / retention offer recommended).
-   - `prediction: 0` indicates **Stable Customer** (low risk).
+   - `churn_prediction: 1` indicates **High Churn Risk** (immediate outreach / retention offer recommended).
+   - `churn_prediction: 0` indicates **Stable Customer** (low risk).
    - Returns the active `model_version` responsible for the prediction for full traceability.
 
 #### Tab 2: Model Registry & Drift Audit
@@ -148,56 +156,13 @@ The Streamlit interface at **`http://localhost:8501`** is designed for retention
 
 ## Verification, Linting & CI
 
-All modules are guarded by strict style, linting, and automated testing standards:
+Run these checks from the repository root after activating the project environment:
 
-* **Numeric Tests:** Two-sample Kolmogorov-Smirnov (`ks_2samp`) on features like `monthly_spend`, `tenure_months`, `support_calls`, and `age`.
-* **Categorical Tests:** Chi-squared contingency (`chi2_contingency`) on `contract_type` and `payment_method`.
-* **Automation Gate:** Passing `--fail-on-drift` causes the command to exit with code `1` if statistical shift or missingness thresholds are breached, gating CI/CD pipelines.
+```powershell
+python -m ruff check src tests configs
+python -m ruff format --check src tests configs
+python -m pytest tests/units/ -v
+```
 
-### Phase 4: Telemetry & Grafana Observability
-* Every inference increments the Prometheus counter `churn_predictions_total` with labels `{prediction="0|1", model_version="vX.Y.Z"}`.
-* Latency and status codes are captured via `http_request_duration_seconds_count`.
-* View the live metrics by visiting `http://localhost:3000` (User: `admin`, Pass: `admin`) under dashboard **Churn API & Model Telemetry** (`churn-mlops-overview`).
-
----
-
-## Customer & Business User Manual (Streamlit UI)
-
-The Streamlit interface at **`http://localhost:8501`** is designed for retention managers, customer success leads, and business analysts who need to assess customer churn risk without using terminal commands.
-
-### How a User Interacts with the Platform:
-
-#### Tab 1: Live Churn Score
-1. **Open the App:** Navigate to `http://localhost:8501` in any web browser.
-2. **Confirm API Settings:** Ensure the *Predict Endpoint* points to `http://localhost:8000/predict` and the *X-API-Key* field has the valid client key (`dev-local-churn-key`).
-3. **Enter Customer Information:**
-   - **Age:** Customer age (e.g., `28`).
-   - **Tenure (Months):** How long they have been subscribed (e.g., `2`).
-   - **Monthly Spend:** Average bill amount (e.g., `450.0`).
-   - **Support Calls:** Number of customer service contacts (e.g., `4`).
-   - **Days Since Last Login:** Activity gap (e.g., `45`).
-   - **Contract Type:** Select `Month-to-Month`, `One-Year`, or `Two-Year`.
-   - **Payment Method:** Select `UPI`, `Card`, `NetBanking`, or `Cash`.
-4. **Generate Risk Assessment:** Click **Score Customer**.
-5. **Review Output:**
-   - `prediction: 1` indicates **High Churn Risk** (immediate outreach / retention offer recommended).
-   - `prediction: 0` indicates **Stable Customer** (low risk).
-   - Returns the active `model_version` responsible for the prediction for full traceability.
-
-#### Tab 2: Model Registry & Drift Audit
-* **Active Model Pointer:** View the production model version, model type, evaluation ROC-AUC, and timestamp currently serving live traffic.
-* **Latest Drift Report:** Check whether production features are drifting away from training data, including p-values and detected feature shifts.
-
-#### Tab 3: Observability Links
-* Direct links to Swagger Docs (`:8000/docs`), Prometheus Scrape Targets (`:9090/targets`), and Grafana Dashboard (`:3000`).
-
----
-
-## Verification, Linting & CI
-
-All modules are guarded by strict style, linting, and automated testing standards:
-
-# Unit test suite
-.\MEenv\Scripts\pytest.exe tests/units/ -v
-
-Every push to `main` executes GitHub Actions CI running the full test matrix across Python 3.12.
+GitHub Actions installs the project and its development dependencies before running
+the test suite on Python 3.12.

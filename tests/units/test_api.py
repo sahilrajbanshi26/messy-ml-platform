@@ -82,11 +82,10 @@ def test_health_auth_cors_and_predict_endpoints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
-    monkeypatch.setenv("CORS_ORIGINS", "https://client.example.com")
 
     model_file = tmp_path / "api_test_model.joblib"
     joblib.dump(_build_test_model(), model_file)
-    monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", model_file)
+    monkeypatch.setenv("MODEL_PATH", str(model_file))
 
     sample_payload = {
         "tenure_months": 2,
@@ -94,6 +93,10 @@ def test_health_auth_cors_and_predict_endpoints(
         "support_calls": 3,
         "last_login_days": 30,
     }
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        "https://client.example.com,http://localhost:8501",
+    )
 
     with TestClient(api_app.app) as client:
         health_resp = client.get("/health")
@@ -110,10 +113,22 @@ def test_health_auth_cors_and_predict_endpoints(
             headers={
                 "Origin": "https://client.example.com",
                 "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,x-api-key",
             },
         )
         assert cors_resp.status_code == 200
         assert cors_resp.headers["access-control-allow-origin"] == "https://client.example.com"
+        assert cors_resp.headers["access-control-allow-headers"] == "Content-Type, X-API-Key"
+
+        ui_cors_resp = client.options(
+            "/predict",
+            headers={
+                "Origin": "http://localhost:8501",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,x-api-key",
+            },
+        )
+        assert ui_cors_resp.status_code == 200
 
         pred_resp = client.post(
             "/predict",
@@ -124,6 +139,9 @@ def test_health_auth_cors_and_predict_endpoints(
         body = pred_resp.json()
         assert 0.0 <= body["churn_probability"] <= 1.0
         assert body["churn_prediction"] in (0, 1)
+        assert body["model_version"] == "api_test_model"
+
+    assert api_app._model_version_from_path("artifacts/models/v1.0.0/model.joblib") == "v1.0.0"
 
 
 def test_unhandled_error_returns_structured_500(
@@ -132,10 +150,10 @@ def test_unhandled_error_returns_structured_500(
     monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
     model_file = tmp_path / "api_test_model.joblib"
     joblib.dump(_build_test_model(), model_file)
-    monkeypatch.setattr(api_app, "DEFAULT_MODEL_PATH", model_file)
+    monkeypatch.setenv("MODEL_PATH", str(model_file))
 
     with TestClient(api_app.app, raise_server_exceptions=False) as client:
-        client.app.state.model = None
+        api_app.app.state.model = None
         err_resp = client.post(
             "/predict",
             json={"tenure_months": 1},
