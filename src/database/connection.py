@@ -25,8 +25,11 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, clas
 
 
 @contextmanager
-def get_session() -> Generator[Session, None, None]:
-    session = SessionLocal()
+def get_session(target_engine: Engine | None = None) -> Generator[Session, None, None]:
+    if target_engine is None:
+        session = SessionLocal()
+    else:
+        session = Session(bind=target_engine, autoflush=False, autocommit=False)
     try:
         yield session
         session.commit()

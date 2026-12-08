@@ -87,10 +87,10 @@ def test_train_churn_model_can_train_from_provided_records(
     monkeypatch.setattr(
         train_module,
         "load_cleaned_records_df",
-        lambda batch_id=None: pytest.fail(f"MongoDB loader must not be used: {batch_id}"),
+        lambda batch_id=None: pytest.fail(f"Database loader must not be used: {batch_id}"),
     )
 
-    artifact_file = tmp_path / "no_mongo_model.joblib"
+    artifact_file = tmp_path / "provided_records_model.joblib"
     metrics = train_module.train_churn_model(records_df=sample_df, output_path=artifact_file)
 
     assert artifact_file.exists()

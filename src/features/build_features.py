@@ -1,17 +1,35 @@
 from __future__ import annotations
 
 import pandas as pd
+from sqlalchemy import select
 
-from src.database.mongo import get_mongo_db
+from src.database.connection import get_session
+from src.database.models import CleanedCustomerRecord
 
 
 def load_cleaned_records_df(batch_id: str | None = None) -> pd.DataFrame:
-    db = get_mongo_db()
-    query: dict[str, str] = {}
+    statement = select(CleanedCustomerRecord)
     if batch_id:
-        query["batch_id"] = batch_id
-    docs = list(db["cleaned_records"].find(query, {"_id": 0}))
-    return pd.DataFrame(docs)
+        statement = statement.where(CleanedCustomerRecord.batch_id == batch_id)
+    with get_session() as session:
+        rows = session.scalars(statement).all()
+        return pd.DataFrame(
+            [
+                {
+                    "batch_id": row.batch_id,
+                    "customer_id": row.customer_id,
+                    "age": row.age,
+                    "tenure_months": row.tenure_months,
+                    "monthly_spend": row.monthly_spend,
+                    "contract_type": row.contract_type,
+                    "payment_method": row.payment_method,
+                    "support_calls": row.support_calls,
+                    "last_login_days": row.last_login_days,
+                    "churned": row.churned,
+                }
+                for row in rows
+            ]
+        )
 
 
 def build_churn_features(df: pd.DataFrame) -> pd.DataFrame:

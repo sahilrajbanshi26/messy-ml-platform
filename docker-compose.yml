@@ -1,12 +1,59 @@
 ﻿services:
-  mongo:
-    image: mongo:7
-    container_name: churn-mongo
+  postgres:
+    image: postgres:16
+    container_name: churn-postgres
     restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-churn_mlops}
+      POSTGRES_USER: ${POSTGRES_USER:-mlops_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
     ports:
-      - "27017:27017"
+      - "5432:5432"
     volumes:
-      - mongo_data:/data/db
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile.mlflow
+    container_name: churn-mlflow
+    restart: unless-stopped
+    volumes:
+      - mlflow_data:/mlflow
+      - mlflow_artifacts:/mlartifacts
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  db-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-churn_mlops}
+      POSTGRES_USER: ${POSTGRES_USER:-mlops_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+    command: ["python", "-m", "alembic", "upgrade", "head"]
 
   api:
     build:
@@ -15,17 +62,46 @@
     container_name: churn-api
     restart: unless-stopped
     depends_on:
-      - mongo
+      db-migrate:
+        condition: service_completed_successfully
     environment:
-      MONGODB_URI: mongodb://mongo:27017
-      MONGODB_DB_NAME: churn_mlops
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-churn_mlops}
+      POSTGRES_USER: ${POSTGRES_USER:-mlops_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
       CHURN_API_KEY: ${CHURN_API_KEY:-dev-local-churn-key}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
       PORT: 8000
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:8000,http://localhost:8501}
     ports:
       - "8000:8000"
     volumes:
       - ./artifacts:/app/artifacts
+
+  pipeline:
+    profiles: ["ops"]
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      mlflow:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-churn_mlops}
+      POSTGRES_USER: ${POSTGRES_USER:-mlops_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PYTHONPATH: /app
+    volumes:
+      - ./data:/app/data:ro
+      - ./artifacts:/app/artifacts
+    command: ["python", "-m", "pipelines.flows", "run"]
+
   prometheus:
     image: prom/prometheus:latest
     container_name: churn-prometheus
@@ -72,6 +148,8 @@
     restart: unless-stopped
 
 volumes:
-  mongo_data:
+  postgres_data:
+  mlflow_data:
+  mlflow_artifacts:
   prometheus_data:
   grafana_data:

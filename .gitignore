@@ -17,6 +17,14 @@ data/processed/*
 
 mlruns/
 mlartifacts/
+mlflow.db
+artifacts/models/approved.json
+artifacts/models/previous_approved.json
+artifacts/models/approval_history.json
+artifacts/models/candidate-*/
+artifacts/mlflow-artifacts/
+artifacts/monitoring/evidently-drift-*.json
+artifacts/monitoring/labeled_performance.json
 .pytest_cache/
 .ruff_cache/
 *.log

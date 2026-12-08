@@ -1,0 +1,3 @@
+minimum_metrics:
+  roc_auc: 0.60
+  pr_auc: 0.20

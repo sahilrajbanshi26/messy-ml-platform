@@ -1,0 +1,13 @@
+quality:
+  max_quarantine_rate: 0.35
+  trigger_quarantine_rate: 0.15
+triggers:
+  min_candidate_labeled_rows: 20
+  min_new_labeled_rows: 100
+  max_psi: 0.20
+  labeled_performance:
+    enabled: true
+    min_outcomes: 100
+    metric: roc_auc
+    minimum: 0.60
+    minimum_drop_from_baseline: 0.05

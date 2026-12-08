@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from src.models.evaluate_and_register import run as run_eval
+from src.models.model_registry import approve_candidate, rollback_approved_model
 from src.monitoring.run_drift_alert import run as run_drift
 
 app = typer.Typer(help="messy-ml-platform operator CLI")
@@ -46,6 +47,29 @@ def evaluate(
             f"{m['f1']:.4f}",
         )
     console.print(table)
+
+
+@app.command()
+def approve(
+    version: str = typer.Option(..., help="Candidate version to approve"),
+    reason: str = typer.Option("Manual review", help="Approval decision rationale"),
+    out_root: str = typer.Option("artifacts/models", help="Model artifacts directory"),
+) -> None:
+    """Approve a candidate that satisfies the configured metric policy."""
+    pointer = approve_candidate(version, Path(out_root), reason)
+    console.print_json(json.dumps(pointer))
+
+
+@app.command()
+def rollback(
+    version: str | None = typer.Option(
+        None, help="Optional previously approved version; defaults to the previous model"
+    ),
+    out_root: str = typer.Option("artifacts/models", help="Model artifacts directory"),
+) -> None:
+    """Restore a previously approved model; no candidate is approved automatically."""
+    pointer = rollback_approved_model(version, Path(out_root))
+    console.print_json(json.dumps(pointer))
 
 
 @app.command()

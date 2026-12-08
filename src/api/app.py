@@ -16,8 +16,10 @@ from fastapi.security import APIKeyHeader
 from prometheus_client import Counter
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 
-from src.database.mongo import get_mongo_db
+from src.database.connection import check_database_connection, get_session
+from src.database.models import PredictionLog
 from src.features.build_features import build_churn_features
 from src.models.train_churn import ARTIFACT_DIR
 
@@ -25,9 +27,7 @@ from src.models.train_churn import ARTIFACT_DIR
 # CONFIGURATION
 # ============================================================
 
-DEFAULT_MODEL_PATH = ARTIFACT_DIR / "churn_logreg.joblib"
-
-PREDICTION_LOG_COLLECTION = "prediction_logs"
+MODEL_ROOT = ARTIFACT_DIR
 
 API_KEY_HEADER_NAME = "X-API-Key"
 
@@ -51,29 +51,30 @@ CHURN_PREDICTIONS_TOTAL = Counter(
 
 
 def _resolve_model_path(
-    default_path: str = "artifacts/models/churn_logreg.joblib",
+    model_root: Path = MODEL_ROOT,
 ) -> str:
+    pointer_path = model_root / "approved.json"
+    try:
+        approval = json.loads(pointer_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"No approved model pointer found at {pointer_path}.") from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        message = f"Could not read approved model pointer at {pointer_path}: {exc}"
+        raise RuntimeError(message) from exc
 
-    env_path = os.getenv("MODEL_PATH", "").strip()
-
-    if env_path:
-        return env_path
-
-    latest_file = Path("artifacts/models/latest.json")
-
-    if latest_file.exists():
-        try:
-            latest_data = json.loads(latest_file.read_text(encoding="utf-8"))
-
-            candidate = str(latest_data.get("artifact_path", "")).strip()
-
-            if candidate and Path(candidate).exists():
-                return candidate
-
-        except (OSError, ValueError, TypeError):
-            pass
-
-    return default_path
+    if not isinstance(approval, dict):
+        raise RuntimeError(f"Model pointer {pointer_path} must contain a JSON object.")
+    version = approval.get("model_version")
+    if approval.get("approval_status") != "approved" or not isinstance(version, str) or not version:
+        raise RuntimeError(f"Model pointer {pointer_path} does not identify an approved model.")
+    candidate = (model_root / version / "model.joblib").resolve()
+    try:
+        candidate.relative_to(model_root.resolve())
+    except ValueError as exc:
+        raise RuntimeError("Approved model path escapes the configured model directory.") from exc
+    if not candidate.is_file():
+        raise RuntimeError(f"Approved model artifact is missing: {candidate}")
+    return str(candidate)
 
 
 # ============================================================
@@ -144,6 +145,8 @@ def _model_version_from_path(model_path: str) -> str:
 
 
 class ChurnPredictionRequest(BaseModel):
+    customer_id: str | None = Field(default=None, min_length=1, max_length=64)
+
     age: float = Field(default=30.0, ge=0.0)
 
     tenure_months: float = Field(default=0.0, ge=0.0)
@@ -174,32 +177,75 @@ class ChurnPredictionResponse(BaseModel):
     model_version: str
 
 
+class BatchPredictionRequest(BaseModel):
+    records: list[ChurnPredictionRequest] = Field(min_length=1, max_length=500)
+
+
+class BatchPredictionResponse(BaseModel):
+    predictions: list[ChurnPredictionResponse]
+
+
 # ============================================================
-# MONGODB PREDICTION LOGGING
+# POSTGRESQL PREDICTION LOGGING
 # ============================================================
 
 
-def _log_prediction_best_effort(
+def _log_prediction(
     payload: ChurnPredictionRequest,
     response: ChurnPredictionResponse,
 ) -> None:
+    with get_session() as session:
+        session.add(
+            PredictionLog(
+                customer_id=payload.customer_id,
+                model_version=response.model_version,
+                churn_probability=response.churn_probability,
+                predicted_churn=response.churn_prediction,
+                input_payload=payload.model_dump(),
+                predicted_at=datetime.now(UTC),
+            )
+        )
 
-    doc: dict[str, Any] = {
-        "logged_at": datetime.now(UTC),
-        "model_path": response.model_path,
-        "churn_probability": response.churn_probability,
-        "churn_prediction": response.churn_prediction,
-        "inputs": payload.model_dump(),
-    }
 
-    try:
-        db = get_mongo_db()
+def _log_predictions(
+    payloads: list[ChurnPredictionRequest],
+    responses: list[ChurnPredictionResponse],
+) -> None:
+    with get_session() as session:
+        session.add_all(
+            PredictionLog(
+                customer_id=payload.customer_id,
+                model_version=response.model_version,
+                churn_probability=response.churn_probability,
+                predicted_churn=response.churn_prediction,
+                input_payload=payload.model_dump(),
+                predicted_at=datetime.now(UTC),
+            )
+            for payload, response in zip(payloads, responses, strict=True)
+        )
 
-        db[PREDICTION_LOG_COLLECTION].insert_one(doc)
 
-    except Exception:
-        # Prediction should still succeed if MongoDB is unavailable.
-        return
+def _create_prediction(
+    payload: ChurnPredictionRequest,
+    model: Any,
+    model_path: str,
+) -> ChurnPredictionResponse:
+    featured_df = build_churn_features(pd.DataFrame([payload.model_dump()]))
+    probability = float(model.predict_proba(featured_df)[0, 1])
+    prediction = int(probability >= 0.5)
+    return ChurnPredictionResponse(
+        churn_probability=round(probability, 4),
+        churn_prediction=prediction,
+        model_path=model_path,
+        model_version=_model_version_from_path(model_path),
+    )
+
+
+def _increment_prediction_metric(result: ChurnPredictionResponse) -> None:
+    CHURN_PREDICTIONS_TOTAL.labels(
+        prediction=str(result.churn_prediction),
+        model_version=result.model_version,
+    ).inc()
 
 
 # ============================================================
@@ -210,22 +256,20 @@ def _log_prediction_best_effort(
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
-    resolved_path = Path(_resolve_model_path(str(DEFAULT_MODEL_PATH)))
-
-    if not resolved_path.exists():
-        raise RuntimeError(f"Model artifact not found at {resolved_path}")
+    resolved_path = Path(_resolve_model_path(MODEL_ROOT))
 
     # Load trained churn prediction model.
     app.state.model = joblib.load(resolved_path)
 
     app.state.model_path = str(resolved_path)
-
-    # MongoDB connection check (best effort).
-    try:
-        get_mongo_db().command("ping")
-
-    except Exception:
-        pass
+    approval = json.loads((MODEL_ROOT / "approved.json").read_text(encoding="utf-8"))
+    app.state.model_info = {
+        "model_version": approval["model_version"],
+        "approval_status": approval["approval_status"],
+        "approved_at_utc": approval.get("approved_at_utc"),
+        "registered_model_name": approval.get("registered_model_name"),
+        "registered_model_version": approval.get("registered_model_version"),
+    }
 
     yield
 
@@ -353,29 +397,46 @@ def health() -> dict[str, Any]:
 
 
 # ============================================================
-# MONGODB HEALTH CHECK ENDPOINT
+# POSTGRESQL HEALTH CHECK ENDPOINT
 # ============================================================
 
 
-@app.get("/db/mongo-health")
-def mongo_health() -> dict[str, Any]:
-
+@app.get("/db/health")
+def database_health() -> dict[str, Any]:
     try:
-        db = get_mongo_db()
-
-        db.command("ping")
-
-        return {
-            "status": "ok",
-            "database": db.name,
-            "collection": PREDICTION_LOG_COLLECTION,
-        }
-
-    except Exception as exc:
+        connected = check_database_connection()
+    except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"MongoDB connection failed: {exc}",
+            detail=f"PostgreSQL connection failed: {exc}",
         ) from exc
+    if not connected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PostgreSQL health check returned an unexpected result.",
+        )
+    return {"status": "ok", "database": "postgresql"}
+
+
+@app.get("/ready")
+def readiness() -> dict[str, Any]:
+    if not getattr(app.state, "model", None):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model is not loaded.",
+        )
+    return database_health()
+
+
+@app.get("/model/info")
+def model_info() -> dict[str, Any]:
+    info = getattr(app.state, "model_info", None)
+    if not info:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Approved model information is not loaded.",
+        )
+    return info
 
 
 # ============================================================
@@ -391,46 +452,46 @@ def mongo_health() -> dict[str, Any]:
 def predict(
     payload: ChurnPredictionRequest,
 ) -> ChurnPredictionResponse:
-
-    # Retrieve loaded model.
     model = getattr(app.state, "model", None)
-
     if model is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Model is not loaded.",
         )
+    result = _create_prediction(payload, model, app.state.model_path)
 
-    # Convert request data into DataFrame.
-    raw_df = pd.DataFrame([payload.model_dump()])
-
-    # Build model features.
-    featured_df = build_churn_features(raw_df)
-
-    # Calculate churn probability.
-    prob = float(model.predict_proba(featured_df)[0, 1])
-
-    # Convert probability into binary prediction.
-    pred = int(prob >= 0.5)
-
-    # Prepare API response.
-    result = ChurnPredictionResponse(
-        churn_probability=round(prob, 4),
-        churn_prediction=pred,
-        model_path=app.state.model_path,
-        model_version=_model_version_from_path(app.state.model_path),
-    )
-
-    # Increment Prometheus prediction counter.
-    CHURN_PREDICTIONS_TOTAL.labels(
-        prediction=str(pred),
-        model_version=result.model_version,
-    ).inc()
-
-    # Store prediction in MongoDB (best effort).
-    _log_prediction_best_effort(
-        payload,
-        result,
-    )
+    try:
+        _log_prediction(payload, result)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Prediction could not be logged because PostgreSQL is unavailable.",
+        ) from exc
+    _increment_prediction_metric(result)
 
     return result
+
+
+@app.post(
+    "/predict/batch",
+    response_model=BatchPredictionResponse,
+    dependencies=[Depends(verify_api_key)],
+)
+def predict_batch(payload: BatchPredictionRequest) -> BatchPredictionResponse:
+    model = getattr(app.state, "model", None)
+    if model is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model is not loaded.",
+        )
+    responses = [_create_prediction(item, model, app.state.model_path) for item in payload.records]
+    try:
+        _log_predictions(payload.records, responses)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Batch predictions could not be logged because PostgreSQL is unavailable.",
+        ) from exc
+    for response in responses:
+        _increment_prediction_metric(response)
+    return BatchPredictionResponse(predictions=responses)

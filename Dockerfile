@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends nginx gettext-b
 COPY src ./src
 COPY configs ./configs
 COPY artifacts ./artifacts
+COPY migrations ./migrations
+COPY alembic.ini ./alembic.ini
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY start.sh ./start.sh
 
@@ -24,21 +26,19 @@ RUN pip install --no-cache-dir \
     fastapi \
     "uvicorn[standard]" \
     streamlit \
-    "pymongo[srv]" \
     python-dotenv \
-    pandas \
+    sqlalchemy \
+    psycopg2-binary \
+    alembic \
+    pydantic-settings \
+    "pandas>=2.2,<3.0" \
     numpy \
     scikit-learn \
     joblib \
     prometheus-fastapi-instrumentator \
     prometheus-client \
-    pydantic \
-    pydantic-settings
+    pydantic
 
 RUN chmod +x ./start.sh
-
-RUN if [ ! -f "artifacts/models/churn_logreg.joblib" ]; then \
-        python -m src.models.train_churn; \
-    fi
 
 CMD ["./start.sh"]

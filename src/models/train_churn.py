@@ -126,6 +126,24 @@ def train_churn_model(
     }
 
 
+def main() -> None:
+    import argparse
+    import json
+    from datetime import UTC, datetime
+
+    from src.models.evaluate_and_register import run as evaluate_candidate
+
+    parser = argparse.ArgumentParser(
+        description="Train and register an unapproved churn candidate."
+    )
+    parser.add_argument("--batch-id", default=None, help="Optional cleaned-data batch ID.")
+    parser.add_argument("--version", default=None, help="Optional unique candidate version.")
+    args = parser.parse_args()
+    records = load_cleaned_records_df(batch_id=args.batch_id)
+    version = args.version or datetime.now(UTC).strftime("candidate-%Y%m%d%H%M%S%f")
+    outcome = evaluate_candidate(version=version, records_df=records)
+    print("CANDIDATE_METRICS:", json.dumps(outcome, indent=2))
+
+
 if __name__ == "__main__":
-    metrics = train_churn_model()
-    print("TRAINING_METRICS:", metrics)
+    main()

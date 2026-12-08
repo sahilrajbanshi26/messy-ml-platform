@@ -85,6 +85,7 @@ with tab_predict:
     col1, col2 = st.columns(2)
     with col1:
         api_url = st.text_input("Predict Endpoint", DEFAULT_API_URL, key="single_url")
+        customer_id = st.text_input("Customer ID (optional for delayed-label monitoring)")
         age = st.number_input("Age", min_value=18, max_value=100, value=28)
         tenure_months = st.number_input("Tenure (Months)", min_value=0, max_value=120, value=2)
         monthly_spend = st.number_input("Monthly Spend", min_value=0.0, value=400.0, step=10.0)
@@ -98,6 +99,7 @@ with tab_predict:
 
     if st.button("Score Customer", type="primary"):
         payload = {
+            "customer_id": customer_id or None,
             "age": int(age),
             "tenure_months": int(tenure_months),
             "monthly_spend": float(monthly_spend),
@@ -175,6 +177,11 @@ with tab_batch:
                 total = len(df)
                 for _, row in df.iterrows():
                     record = {
+                        "customer_id": (
+                            str(row["customer_id"])
+                            if "customer_id" in df.columns and pd.notna(row["customer_id"])
+                            else None
+                        ),
                         "age": int(row["age"]),
                         "tenure_months": int(row["tenure_months"]),
                         "monthly_spend": float(row["monthly_spend"]),
@@ -215,14 +222,16 @@ with tab_batch:
                 )
 
 with tab_registry:
-    latest_path = Path("artifacts/models/latest.json")
+    approved_path = Path("artifacts/models/approved.json")
     drift_path = Path("artifacts/monitoring/drift_report.json")
 
-    st.subheader("Active Model Pointer (`artifacts/models/latest.json`)")
-    if latest_path.exists():
-        st.json(json.loads(latest_path.read_text(encoding="utf-8")))
+    st.subheader("Approved Model Pointer (`artifacts/models/approved.json`)")
+    if approved_path.exists():
+        st.json(json.loads(approved_path.read_text(encoding="utf-8")))
     else:
-        st.info("Run `python -m src.cli.app evaluate` first to generate model artifacts.")
+        st.info(
+            "Train a candidate, then explicitly approve it with `python -m src.cli.app approve`."
+        )
 
     st.subheader("Latest Drift Report (`artifacts/monitoring/drift_report.json`)")
     if drift_path.exists():

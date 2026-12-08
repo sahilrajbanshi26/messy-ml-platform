@@ -3,6 +3,7 @@ from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -18,18 +19,18 @@ class Settings(BaseSettings):
     app_name: str = Field(default="churn-mlops-platform", alias="APP_NAME")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
-    mongodb_uri: str = Field(default="mongodb://localhost:27017", alias="MONGODB_URI")
-    mongodb_db_name: str = Field(default="churn_mlops", alias="MONGODB_DB_NAME")
-
     postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")
     postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")
     postgres_db: str = Field(default="churn_mlops", alias="POSTGRES_DB")
     postgres_user: str = Field(default="mlops_user", alias="POSTGRES_USER")
     postgres_password: str = Field(default="change_me_local_only", alias="POSTGRES_PASSWORD")
 
-    mlflow_tracking_uri: str = Field(default="http://localhost:5000", alias="MLFLOW_TRACKING_URI")
+    mlflow_tracking_uri: str = Field(default="sqlite:///mlflow.db", alias="MLFLOW_TRACKING_URI")
     mlflow_experiment_name: str = Field(
         default="customer_churn_prediction", alias="MLFLOW_EXPERIMENT_NAME"
+    )
+    mlflow_registered_model_name: str = Field(
+        default="customer-churn-classifier", alias="MLFLOW_REGISTERED_MODEL_NAME"
     )
 
     raw_data_dir: Path = Field(default=PROJECT_ROOT / "data/raw", alias="RAW_DATA_DIR")
@@ -45,10 +46,14 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
-        return (
-            f"postgresql+psycopg2://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
+        return URL.create(
+            "postgresql+psycopg2",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        ).render_as_string(hide_password=False)
 
 
 @lru_cache

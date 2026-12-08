@@ -2,16 +2,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from uuid import uuid4
 
 import joblib
 import pandas as pd
+from mlflow.tracking import MlflowClient
 
 from src.models.evaluate_and_register import CATEGORICAL_COLS, NUMERIC_COLS, run
 
 
 def test_evaluate_and_register_writes_artifacts_and_manifest(tmp_path: Path) -> None:
     out_root = tmp_path / "models"
-    result = run(version="v1.0.0-test", data_csv=None, out_root=out_root)
+    tracking_uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    experiment_name = f"test-{uuid4().hex}"
+    result = run(
+        version="v1.0.0-test",
+        data_csv=None,
+        out_root=out_root,
+        tracking_uri=tracking_uri,
+        experiment_name=experiment_name,
+    )
 
     version_dir = out_root / "v1.0.0-test"
     model_file = version_dir / "model.joblib"
@@ -22,7 +32,8 @@ def test_evaluate_and_register_writes_artifacts_and_manifest(tmp_path: Path) -> 
     assert model_file.exists()
     assert metrics_file.exists()
     assert manifest_file.exists()
-    assert latest_file.exists()
+    assert not latest_file.exists()
+    assert result["candidate"]["approval_status"] == "pending"
 
     metrics = json.loads(metrics_file.read_text(encoding="utf-8"))
     assert metrics["selected_model"] in {"logreg_baseline", "random_forest_challenger"}
@@ -37,9 +48,15 @@ def test_evaluate_and_register_writes_artifacts_and_manifest(tmp_path: Path) -> 
     assert manifest["features"]["numeric"] == NUMERIC_COLS
     assert manifest["features"]["categorical"] == CATEGORICAL_COLS
 
-    latest = json.loads(latest_file.read_text(encoding="utf-8"))
-    assert latest["model_version"] == "v1.0.0-test"
-    assert latest["artifact_path"].endswith("v1.0.0-test/model.joblib")
+    assert manifest["candidate_status"] == "pending_approval"
+    assert manifest["dataset_sha256"] == manifest["dataset_version"]
+    client = MlflowClient(tracking_uri=tracking_uri, registry_uri=tracking_uri)
+    registered = client.get_model_version(
+        manifest["mlflow"]["registered_model_name"],
+        manifest["mlflow"]["registered_model_version"],
+    )
+    assert registered.tags["approval_status"] == "pending"
+    assert client.get_experiment_by_name(experiment_name) is not None
 
     loaded = joblib.load(model_file)
     sample = pd.DataFrame(

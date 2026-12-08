@@ -92,31 +92,36 @@ def test_pipeline_forwards_reference_batch_id(monkeypatch) -> None:
     monkeypatch.setattr(run_pipeline, "validate_churn_dataframe", lambda _df: _DummyVal())
     monkeypatch.setattr(run_pipeline, "clean_and_quarantine_churn", lambda _v, _b: _DummyClean())
     monkeypatch.setattr(run_pipeline, "compute_batch_drift", _fake_drift)
+    monkeypatch.setattr(
+        run_pipeline,
+        "evaluate_retraining_trigger",
+        lambda **_kwargs: {"candidate_training": True, "reasons": ["test"]},
+    )
 
     def _fake_train(
-        batch_id: str | None = None,
-        records_df: pd.DataFrame | None = None,
-    ) -> dict[str, float]:
-        captured["training_batch_id"] = batch_id
+        version: str,
+        records_df: pd.DataFrame,
+    ) -> dict[str, object]:
+        captured["candidate_version"] = version
         captured["training_records"] = records_df
         return {"accuracy": 1.0}
 
-    monkeypatch.setattr(run_pipeline, "train_churn_model", _fake_train)
+    monkeypatch.setattr(run_pipeline, "evaluate_candidate", _fake_train)
     monkeypatch.setattr(run_pipeline, "persist_churn_batch", lambda **_kwargs: {})
 
     out = run_pipeline.run_end_to_end_pipeline(
         csv_path="dummy.csv",
         batch_id="batch_cur_02",
         reference_batch_id="batch_seed_01",
-        persist_to_mongo=True,
+        persist_to_database=True,
     )
 
     assert out["batch_id"] == "batch_cur_02"
     assert captured["reference_batch_id"] == "batch_seed_01"
-    assert captured["training_batch_id"] == "batch_cur_02"
+    assert str(captured["candidate_version"]).startswith("candidate-batch_cur_02-")
 
 
-def test_pipeline_no_mongo_uses_cleaned_records_without_database(monkeypatch) -> None:
+def test_pipeline_without_persistence_uses_cleaned_records(monkeypatch) -> None:
     from src.pipeline import run_pipeline
 
     sample_df = pd.DataFrame(
@@ -139,30 +144,35 @@ def test_pipeline_no_mongo_uses_cleaned_records_without_database(monkeypatch) ->
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(run_pipeline, "load_raw_csv", lambda _path: sample_df)
+    monkeypatch.setattr(
+        run_pipeline,
+        "evaluate_retraining_trigger",
+        lambda **_kwargs: {"candidate_training": True, "reasons": ["test"]},
+    )
 
     def _fail_persist(**_kwargs: object) -> dict[str, int]:
-        raise AssertionError(f"Unexpected MongoDB persist call: {_kwargs}")
+        raise AssertionError(f"Unexpected database persist call: {_kwargs}")
 
     monkeypatch.setattr(run_pipeline, "persist_churn_batch", _fail_persist)
 
     def _fake_train(
-        batch_id: str | None = None,
-        records_df: pd.DataFrame | None = None,
-    ) -> dict[str, float]:
-        captured["training_batch_id"] = batch_id
+        version: str,
+        records_df: pd.DataFrame,
+    ) -> dict[str, object]:
+        captured["candidate_version"] = version
         captured["training_records"] = records_df
         return {"accuracy": 1.0}
 
-    monkeypatch.setattr(run_pipeline, "train_churn_model", _fake_train)
+    monkeypatch.setattr(run_pipeline, "evaluate_candidate", _fake_train)
 
     result = run_pipeline.run_end_to_end_pipeline(
         csv_path="dummy.csv",
         batch_id="batch_local",
-        persist_to_mongo=False,
+        persist_to_database=False,
     )
 
     assert result["batch_id"] == "batch_local"
-    assert captured["training_batch_id"] is None
+    assert str(captured["candidate_version"]).startswith("candidate-batch_local-")
     assert isinstance(captured["training_records"], pd.DataFrame)
     assert len(captured["training_records"]) == 4
     assert result["drift"]["status"] == "baseline_or_empty"

@@ -6,10 +6,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.database.mongo import get_mongo_db
+from src.database.connection import get_session
+from src.database.models import DriftReport
 from src.features.build_features import build_churn_features, load_cleaned_records_df
 
-DRIFT_REPORT_COLLECTION = "drift_reports"
 MONITORED_NUMERIC_COLS = (
     "tenure_months",
     "monthly_spend",
@@ -66,16 +66,17 @@ def _load_reference_df(
     return pd.DataFrame()
 
 
-def _log_drift_report_best_effort(report: dict[str, Any]) -> None:
-    doc = {
-        "checked_at": datetime.now(UTC),
-        **report,
-    }
-    try:
-        db = get_mongo_db()
-        db[DRIFT_REPORT_COLLECTION].insert_one(doc)
-    except Exception:
-        return
+def _persist_drift_report(report: dict[str, Any]) -> None:
+    with get_session() as session:
+        session.add(
+            DriftReport(
+                batch_id=report.get("batch_id"),
+                reference_batch_id=report.get("reference_batch_id"),
+                status=report["status"],
+                report=report,
+                created_at=datetime.now(UTC),
+            )
+        )
 
 
 def compute_batch_drift(
@@ -105,7 +106,7 @@ def compute_batch_drift(
             "features": {},
         }
         if persist_report:
-            _log_drift_report_best_effort(report)
+            _persist_drift_report(report)
         return report
 
     feature_metrics: dict[str, dict[str, float]] = {}
@@ -138,5 +139,5 @@ def compute_batch_drift(
         "features": feature_metrics,
     }
     if persist_report:
-        _log_drift_report_best_effort(report)
+        _persist_drift_report(report)
     return report

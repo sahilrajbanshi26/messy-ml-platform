@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import joblib
@@ -78,14 +79,29 @@ def _build_test_model() -> Pipeline:
     return pipe
 
 
+def _write_approved_model(model_root: Path, model: Pipeline) -> None:
+    version_dir = model_root / "test-approved"
+    version_dir.mkdir(parents=True)
+    joblib.dump(model, version_dir / "model.joblib")
+    (model_root / "approved.json").write_text(
+        json.dumps(
+            {
+                "approval_status": "approved",
+                "model_version": "test-approved",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_health_auth_cors_and_predict_endpoints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
-
-    model_file = tmp_path / "api_test_model.joblib"
-    joblib.dump(_build_test_model(), model_file)
-    monkeypatch.setenv("MODEL_PATH", str(model_file))
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    _write_approved_model(model_root, _build_test_model())
+    monkeypatch.setattr(api_app, "MODEL_ROOT", model_root)
 
     sample_payload = {
         "tenure_months": 2,
@@ -97,12 +113,18 @@ def test_health_auth_cors_and_predict_endpoints(
         "CORS_ORIGINS",
         "https://client.example.com,http://localhost:8501",
     )
+    monkeypatch.setattr(api_app, "_log_prediction", lambda _payload, _response: None)
+    monkeypatch.setattr(api_app, "_log_predictions", lambda _payloads, _responses: None)
 
     with TestClient(api_app.app) as client:
         health_resp = client.get("/health")
         assert health_resp.status_code == 200
         assert health_resp.json()["status"] == "ok"
         assert health_resp.json()["model_loaded"] is True
+        info_resp = client.get("/model/info")
+        assert info_resp.status_code == 200
+        assert info_resp.json()["approval_status"] == "approved"
+        assert info_resp.json()["model_version"] == "test-approved"
 
         unauth_resp = client.post("/predict", json=sample_payload)
         assert unauth_resp.status_code == 401
@@ -139,18 +161,33 @@ def test_health_auth_cors_and_predict_endpoints(
         body = pred_resp.json()
         assert 0.0 <= body["churn_probability"] <= 1.0
         assert body["churn_prediction"] in (0, 1)
-        assert body["model_version"] == "api_test_model"
+        assert body["model_version"] == "test-approved"
+
+        batch_resp = client.post(
+            "/predict/batch",
+            json={"records": [sample_payload, {**sample_payload, "customer_id": "C-2"}]},
+            headers={"X-API-Key": "test-secret-key"},
+        )
+        assert batch_resp.status_code == 200
+        assert len(batch_resp.json()["predictions"]) == 2
+        assert batch_resp.json()["predictions"][1]["model_version"] == "test-approved"
 
     assert api_app._model_version_from_path("artifacts/models/v1.0.0/model.joblib") == "v1.0.0"
+
+
+def test_model_resolution_fails_closed_without_approval(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="No approved model pointer"):
+        api_app._resolve_model_path(tmp_path)
 
 
 def test_unhandled_error_returns_structured_500(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("CHURN_API_KEY", "test-secret-key")
-    model_file = tmp_path / "api_test_model.joblib"
-    joblib.dump(_build_test_model(), model_file)
-    monkeypatch.setenv("MODEL_PATH", str(model_file))
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    _write_approved_model(model_root, _build_test_model())
+    monkeypatch.setattr(api_app, "MODEL_ROOT", model_root)
 
     with TestClient(api_app.app, raise_server_exceptions=False) as client:
         api_app.app.state.model = None

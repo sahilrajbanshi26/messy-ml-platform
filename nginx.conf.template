@@ -20,8 +20,20 @@ server {
         proxy_pass http://127.0.0.1:8001/predict;
     }
 
-    location = /db/mongo-health {
-        proxy_pass http://127.0.0.1:8001/db/mongo-health;
+    location = /predict/batch {
+        proxy_pass http://127.0.0.1:8001/predict/batch;
+    }
+
+    location = /model/info {
+        proxy_pass http://127.0.0.1:8001/model/info;
+    }
+
+    location = /db/health {
+        proxy_pass http://127.0.0.1:8001/db/health;
+    }
+
+    location = /ready {
+        proxy_pass http://127.0.0.1:8001/ready;
     }
 
     location /docs {

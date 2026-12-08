@@ -33,7 +33,7 @@ jobs:
         run: ruff format --check .
 
   test:
-    name: Pytest Unit Tests
+    name: Pytest Test Suite
     needs: lint-and-format
     runs-on: ubuntu-latest
     steps:
@@ -51,7 +51,27 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run Unit Tests
+      - name: Run Test Suite
         env:
           PYTHONPATH: .
-        run: pytest tests/units/ -v
+        run: pytest tests/ -v
+
+  docker-build:
+    name: Build Docker Images
+    needs: [lint-and-format, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build API and UI image
+        run: docker build --tag messy-ml-platform:ci --file Dockerfile .
+
+      - name: Build Streamlit UI image
+        run: docker build --tag messy-ml-platform-ui:ci --file Dockerfile.ui .
+
+      - name: Build pipeline image
+        run: docker build --tag messy-ml-platform-pipeline:ci --file Dockerfile.pipeline .
+
+      - name: Build MLflow image
+        run: docker build --tag messy-ml-platform-mlflow:ci --file Dockerfile.mlflow .
